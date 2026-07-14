@@ -93,26 +93,27 @@ static void eip76d_rng_read128(uint32_t *word0, uint32_t *word1,
 	if (!eip76d_rng_is_enabled())
 		eip76d_rng_init_seq();
 
+	if (io_read32(rng + RNG_STATUS) & SHUTDOWN_OFLO) {
+		uint32_t alarm = io_read32(rng + RNG_ALARMSTOP);
+		uint32_t tune = io_read32(rng + RNG_FRODETUNE);
+		/* Clear the alarm events */
+		io_write32(rng + RNG_ALARMMASK, 0x0);
+		io_write32(rng + RNG_ALARMSTOP, 0x0);
+		/* De-tune offending FROs */
+		io_write32(rng + RNG_FRODETUNE, tune ^ alarm);
+		/* Re-enable the shut down FROs */
+		io_write32(rng + RNG_FROENABLE, RNG_FRO_MASK);
+		/* Clear the shutdown overflow event */
+		io_write32(rng + RNG_INTACK, SHUTDOWN_OFLO);
+
+		DMSG("Fixed FRO shutdown");
+	}
+
 	/* Is the result ready (available)? */
 	while (!(io_read32(rng + RNG_STATUS) & RNG_READY)) {
-		/* Is the shutdown threshold reached? */
-		if (io_read32(rng + RNG_STATUS) & SHUTDOWN_OFLO) {
-			uint32_t alarm = io_read32(rng + RNG_ALARMSTOP);
-			uint32_t tune = io_read32(rng + RNG_FRODETUNE);
 
-			/* Clear the alarm events */
-			io_write32(rng + RNG_ALARMMASK, 0x0);
-			io_write32(rng + RNG_ALARMSTOP, 0x0);
-			/* De-tune offending FROs */
-			io_write32(rng + RNG_FRODETUNE, tune ^ alarm);
-			/* Re-enable the shut down FROs */
-			io_write32(rng + RNG_FROENABLE, RNG_FRO_MASK);
-			/* Clear the shutdown overflow event */
-			io_write32(rng + RNG_INTACK, SHUTDOWN_OFLO);
-
-			DMSG("Fixed FRO shutdown");
-		}
 	}
+
 	/* Read random value */
 	*word0 = io_read32(rng + RNG_OUTPUT_0);
 	*word1 = io_read32(rng + RNG_OUTPUT_1);
@@ -153,7 +154,8 @@ TEE_Result eip76d_rng_init(void)
 {
 	rng = (vaddr_t)phys_to_virt(RNG_BASE, MEM_AREA_IO_SEC, RNG_REG_SIZE);
 
-	eip76d_rng_init_seq();
+	if (!eip76d_rng_is_enabled())
+		eip76d_rng_init_seq();
 
 	IMSG("EIP76D TRNG initialized");
 
