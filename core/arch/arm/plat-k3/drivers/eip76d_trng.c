@@ -69,14 +69,36 @@ static bool eip76d_rng_is_enabled(void)
 	return io_read32(rng + RNG_CONTROL) & ENABLE_TRNG;
 }
 
+static void eip76d_rng_disable(void)
+{
+	IMSG("eip76d_rng_disable 1 \n");
+	io_write32(rng + RNG_CONTROL, 0x0);
+	IMSG("eip76d_rng_disable 2 \n");
+}
+
 static void eip76d_rng_init_seq(void)
 {
 	uint32_t val = 0;
+	IMSG("eip76d_rng_init_seq 1 \n");
+
+	/* Make sure the engine is idle */
+	io_write32(rng + RNG_CONTROL, 0x0);
+	io_write32(rng + RNG_CONTROL, 0x0);
 
 	/* Ensure initial latency */
 	val |= RNG_CONFIG_MIN_REFIL_CYCLES << RNG_CONFIG_MIN_REFIL_CYCLES_SHIFT;
 	val |= RNG_CONFIG_MAX_REFIL_CYCLES << RNG_CONFIG_MAX_REFIL_CYCLES_SHIFT;
 	io_write32(rng + RNG_CONFIG, val);
+
+	/* Set the alarm and shutdown thresholds */
+	val = 0;
+	val |= RNG_ALARM_THRESHOLD << RNG_ALARMCNT_ALARM_TH_SHIFT;
+	val |= RNG_SHUTDOWN_THRESHOLD << RNG_ALARMCNT_SHUTDOWN_TH_SHIFT;
+	io_write32(rng + RNG_ALARMCNT, val);
+
+	/* Clear the alarm events before (re-)enabling the FROs */
+	io_write32(rng + RNG_ALARMMASK, 0x0);
+	io_write32(rng + RNG_ALARMSTOP, 0x0);
 
 	/* Configure the desired FROs */
 	io_write32(rng + RNG_FRODETUNE, 0x0);
@@ -154,8 +176,12 @@ TEE_Result eip76d_rng_init(void)
 {
 	rng = (vaddr_t)phys_to_virt(RNG_BASE, MEM_AREA_IO_SEC, RNG_REG_SIZE);
 
-	if (!eip76d_rng_is_enabled())
-		eip76d_rng_init_seq();
+	if (eip76d_rng_is_enabled()) {
+		IMSG("eip76d_rng_init 1 \n");
+		eip76d_rng_disable();
+	}
+
+	eip76d_rng_init_seq();
 
 	IMSG("EIP76D TRNG initialized");
 
